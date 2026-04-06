@@ -16,7 +16,8 @@ export default function App() {
   // 'landing' → project selector screen, 'tutor' → main tutor UI
   // Persist across refreshes so the user lands back in the tutor, not the selector
   const [appMode, setAppMode] = useState(() => {
-    return localStorage.getItem('tutor-app-mode') || 'landing'
+    try { return localStorage.getItem('tutor-app-mode') || 'landing' }
+    catch { return 'landing' }
   })
   const [targetRepo, setTargetRepo] = useState(() => {
     try {
@@ -58,6 +59,23 @@ export default function App() {
   // ── Load initial state ──────────────────────────────────────────────────────
 
   useEffect(() => {
+    // On first visit (no stored mode), check if there is existing progress on
+    // the backend. If so, skip the landing screen and resume the tutor directly.
+    const storedMode = (() => { try { return localStorage.getItem('tutor-app-mode') } catch { return null } })()
+
+    if (!storedMode) {
+      getState().then((data) => {
+        const hasProgress = data.state.topic_index > 0 || data.state.step_index > 0 || data.state.phase === 'exercise'
+        if (hasProgress || data.is_generated) {
+          // Resume existing session automatically
+          logger.info('App', 'auto-resuming existing session')
+          goToTutor(data.target_repo || null)
+        }
+        // else: stay on landing screen
+      }).catch(() => { /* stay on landing */ })
+      return
+    }
+
     if (appMode !== 'tutor') return
     getState().then((data) => {
       setTutorState(data.state)

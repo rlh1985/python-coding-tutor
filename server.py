@@ -228,6 +228,12 @@ class LoadCurriculumRequest(BaseModel):
 
 # ── API endpoints ──────────────────────────────────────────────────────────────
 
+@app.get("/health")
+async def health():
+    """Quick connectivity check — returns plain text so it's easy to test in a browser."""
+    return PlainTextResponse("OK — Coding Tutor server is running\n")
+
+
 @app.get("/api/logs")
 async def get_logs(n: int = 300):
     """Return the last N lines of the tutor log file."""
