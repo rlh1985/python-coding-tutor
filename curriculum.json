@@ -1,0 +1,123 @@
+{
+  "topics": [
+    {
+      "id": "variables",
+      "title": "Variables",
+      "steps": [
+        "Introduce what a variable is using a real-world analogy (a labeled box that stores a value)",
+        "Show how to create a variable in Python using the = sign",
+        "Show that variables can hold different types of values: a number, some text, True/False",
+        "Demonstrate changing a variable's value — reassigning it",
+        "Show how to print a variable's value using print()",
+        "Explain variable naming rules: no spaces, can't start with a number, case-sensitive",
+        "Demonstrate using a variable in a simple calculation",
+        "Show two variables working together in an expression",
+        "Explain why variable names should be descriptive (age vs a, total_price vs tp)",
+        "Quick recap of everything learned about variables so far"
+      ],
+      "exercise": "Create 3 variables: your name, your age, and your favourite colour. Then print a sentence using all three, like: My name is Robert, I am 30 years old, and my favourite colour is blue."
+    },
+    {
+      "id": "data_types",
+      "title": "Data Types",
+      "steps": [
+        "Explain why data types exist — not all values are the same kind of thing, and Python needs to know the difference",
+        "Introduce integers (int): whole numbers, positive or negative",
+        "Introduce strings (str): text surrounded by quotes",
+        "Introduce floats: numbers with a decimal point",
+        "Introduce booleans: only two possible values, True and False",
+        "Show how to check what type a value is using type()",
+        "Show what happens when you try to mix incompatible types — a TypeError",
+        "Introduce type conversion: int(), str(), float() to change between types",
+        "Show a practical example where type conversion is necessary (e.g. converting input to a number)",
+        "Recap all four types with a simple comparison showing one example of each"
+      ],
+      "exercise": "Create one variable of each type: an int, a str, a float, and a bool. Print each variable alongside its type using type(), so the output shows both the value and what kind it is."
+    },
+    {
+      "id": "print_input",
+      "title": "Print and Input",
+      "steps": [
+        "Explain why print() matters — it's how your program communicates back to the user",
+        "Show basic print() with a plain string",
+        "Show printing a variable",
+        "Show printing multiple things at once using commas inside print()",
+        "Introduce f-strings as the cleanest way to mix text and variables in one print",
+        "Introduce input() — how to ask the user to type something",
+        "Explain that input() always gives back a string, even if the user types a number",
+        "Show how to convert input into an int or float so you can do maths with it",
+        "Show a complete small program: ask a question, store the answer, print a response",
+        "Recap: print() sends output out, input() brings data in"
+      ],
+      "exercise": "Write a program that asks the user for their name and their age. Then print a sentence like: Hello Robert, you are 30 years old!"
+    },
+    {
+      "id": "conditionals",
+      "title": "If / Else",
+      "steps": [
+        "Explain what a conditional is — giving your program the ability to make decisions",
+        "Show the basic if statement with a simple True/False condition",
+        "Show the comparison operators: ==, !=, >, <, >=, <= with examples",
+        "Add else — what runs when the if condition is False",
+        "Introduce elif — checking a second condition when the first was False",
+        "Show a real example using if/elif/else: categorising a number",
+        "Introduce and and or for combining two conditions",
+        "Explain the most common beginner mistake: using = instead of == in a condition",
+        "Show that indentation is critical — Python uses it to know what's inside the if",
+        "Recap the full if/elif/else structure with a diagram drawn in text"
+      ],
+      "exercise": "Write a program that asks the user to enter a number. Print whether the number is positive, negative, or zero."
+    },
+    {
+      "id": "lists",
+      "title": "Lists",
+      "steps": [
+        "Explain what a list is — a single variable that holds multiple values in order",
+        "Show how to create a list with square brackets",
+        "Show how to access items by their index number, starting from 0",
+        "Show how to change an item in a list by assigning to its index",
+        "Show how to add a new item to the end using append()",
+        "Show how to remove an item using remove() and pop()",
+        "Show how to get the number of items using len()",
+        "Show slicing — how to grab a portion of a list using [start:end]",
+        "Show how to check if a value is in a list using the 'in' keyword",
+        "Recap all list operations learned with one example each"
+      ],
+      "exercise": "Create a list of 5 of your favourite foods. Print the first and last item. Add one more food. Remove one food. Print the final list and how many items are in it."
+    },
+    {
+      "id": "loops",
+      "title": "Loops",
+      "steps": [
+        "Explain why loops exist — to avoid writing the same code over and over",
+        "Show a basic for loop that goes through each item in a list",
+        "Show a for loop using range() to count a set number of times",
+        "Show range() with a start, stop, and step argument",
+        "Introduce the while loop — it keeps going as long as a condition is True",
+        "Show a classic while loop that counts down",
+        "Explain infinite loops — what they are and how to avoid them",
+        "Show break — how to exit a loop early",
+        "Show continue — how to skip the current iteration and move to the next",
+        "Show a loop that builds up a new list by appending inside the loop"
+      ],
+      "exercise": "Write a loop that prints every even number from 2 to 20, one per line."
+    },
+    {
+      "id": "functions",
+      "title": "Functions",
+      "steps": [
+        "Explain what a function is — a named, reusable block of code",
+        "Show how to define a function with the def keyword",
+        "Show how to call (run) a function by using its name with parentheses",
+        "Show a function that takes a parameter — a value passed in when calling it",
+        "Show a function that returns a value using the return keyword",
+        "Show a function with multiple parameters",
+        "Explain variable scope — variables created inside a function can't be used outside",
+        "Show a function calling another function",
+        "Show default parameter values — what to use when the caller doesn't provide one",
+        "Recap: define with def, call by name, parameters go in, return value comes out"
+      ],
+      "exercise": "Write a function called greet() that takes a name as a parameter and returns the string 'Hello, [name]!'. Call it 3 times with different names and print each result."
+    }
+  ]
+}

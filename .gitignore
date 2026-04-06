@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+progress.json
+
+# Node / Vite
+web/node_modules/
+web/dist/
+
+# Logs
+/tmp/tutor*.log
+*.log
+
+# Environment
+.env
+*.env
