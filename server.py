@@ -14,6 +14,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -44,12 +45,15 @@ from lesson import (
     OLLAMA_URL,
     deeper_prompt,
     grading_prompt,
+    is_generated_curriculum,
     load_curriculum,
     load_progress,
+    load_target_repo,
     reexplain_prompt,
     save_progress,
     teaching_prompt,
 )
+from repo_analyzer import fetch_repo_analysis, build_code_sample, parse_github_url
 
 # ── App setup ──────────────────────────────────────────────────────────────────
 
@@ -87,6 +91,49 @@ ANALYSIS_PROMPT_TEACHING = (
     "Note any indentation or syntax errors, or explain what the code does. "
     "Be beginner-friendly. If referencing code, use `inline code`."
 )
+
+CURRICULUM_GEN_PROMPT = """\
+You are an expert Python curriculum designer. A complete beginner wants to learn \
+Python by studying and eventually reproducing a real GitHub project.
+
+Project: {repo_name}
+Description: {description}
+Detected libraries/frameworks: {frameworks}
+Complexity level: {complexity_level}
+Python concepts found in the code: {concepts}
+
+Here is the actual source code from the project:
+{code_sample}
+
+Design a step-by-step learning curriculum so this beginner can understand every \
+part of the project above. Start from the most basic Python concepts they will \
+need, build up to the advanced ones, and tie every exercise back to this project.
+
+Output ONLY a JSON object — no markdown fences, no explanation, just the JSON.
+Use this exact structure:
+{{
+  "topics": [
+    {{
+      "id": "snake_case_id",
+      "title": "Topic Title",
+      "steps": [
+        "Step 1 description — what to teach (2-4 sentences). Mention where this concept appears in {repo_name}.",
+        "Step 2 description...",
+        "Step 3 description..."
+      ],
+      "exercise": "A hands-on coding exercise directly related to how this concept is used in {repo_name}."
+    }}
+  ]
+}}
+
+Rules:
+1. 5 to 10 topics total, ordered from easiest to hardest prerequisite-first.
+2. 3 to 6 steps per topic.
+3. Every exercise must connect directly to the {repo_name} project domain.
+4. Step descriptions must mention {repo_name} to show why each concept matters.
+5. Do NOT include topics about setting up Python or installing tools.
+6. Output ONLY the JSON object. Nothing before or after it.\
+"""
 
 CHAT_PROMPT = (
     "You are a friendly, patient coding tutor for a complete beginner learning Python.\n"
@@ -172,6 +219,13 @@ class ChatRequest(BaseModel):
 class ClientLog(BaseModel):
     entries: list[dict]
 
+class RepoRequest(BaseModel):
+    url: str
+
+class LoadCurriculumRequest(BaseModel):
+    curriculum: dict          # full {topics:[...]} object
+    target_repo: dict = {}   # repo metadata to store alongside
+
 # ── API endpoints ──────────────────────────────────────────────────────────────
 
 @app.get("/api/logs")
@@ -240,6 +294,8 @@ async def get_state():
             "total_topics": len(topics),
             "topic_titles": [t["title"] for t in topics],
         },
+        "target_repo": load_target_repo(),
+        "is_generated": is_generated_curriculum(),
     }
 
 
@@ -490,6 +546,184 @@ async def post_analyze(req: AnalyzeRequest):
             yield {"event": "done", "data": "{}"}
 
     return EventSourceResponse(gen())
+
+
+# ── Repo → Curriculum pipeline ────────────────────────────────────────────────
+
+TUTOR_DIR = Path(__file__).parent
+GENERATED_CURRICULUM_PATH = TUTOR_DIR / "generated_curriculum.json"
+TARGET_REPO_PATH = TUTOR_DIR / "target_repo.json"
+
+
+@app.post("/api/analyze-repo")
+async def post_analyze_repo(req: RepoRequest):
+    """
+    Fetch a GitHub repo and return structured analysis data.
+    Fast endpoint — no LLM call, just GitHub API.
+    """
+    log.info("POST /api/analyze-repo url=%r", req.url)
+    try:
+        parse_github_url(req.url)   # validate early
+    except ValueError as e:
+        return {"error": str(e)}
+
+    try:
+        analysis = await fetch_repo_analysis(req.url)
+        log.info(
+            "/api/analyze-repo done: %s complexity=%s files=%d",
+            analysis["full_name"], analysis["complexity"]["level"],
+            len(analysis["key_files"]),
+        )
+        # Don't send raw file contents to frontend — just metadata
+        return {
+            "name": analysis["name"],
+            "full_name": analysis["full_name"],
+            "description": analysis["description"],
+            "url": analysis["url"],
+            "stars": analysis["stars"],
+            "language": analysis["language"],
+            "frameworks": analysis["frameworks"],
+            "complexity": analysis["complexity"],
+            # Keep key_files server-side for curriculum generation
+            "_analysis_key": analysis["full_name"],  # used as a cache key hint
+        }
+    except Exception as exc:
+        log.error("/api/analyze-repo error: %s", exc)
+        return {"error": str(exc)}
+
+
+# In-memory cache of the last fetched analysis (avoids re-fetching on generate)
+_analysis_cache: dict = {}
+
+
+@app.post("/api/generate-curriculum")
+async def post_generate_curriculum(req: RepoRequest):
+    """
+    SSE endpoint: fetches the repo (or uses cache), calls the LLM to generate
+    a full curriculum, and streams progress events back to the client.
+
+    Events:
+      status  — human-readable progress message
+      token   — raw LLM token (shows AI "thinking" live)
+      done    — {"curriculum": {...}, "target_repo": {...}}  on success
+      error   — {"message": "..."} on failure
+    """
+    log.info("POST /api/generate-curriculum url=%r", req.url)
+
+    async def gen():
+        yield {"event": "status", "data": "Fetching repository from GitHub..."}
+        await asyncio.sleep(0)
+
+        try:
+            analysis = await fetch_repo_analysis(req.url)
+            _analysis_cache[analysis["full_name"]] = analysis
+        except Exception as exc:
+            log.error("/api/generate-curriculum fetch error: %s", exc)
+            yield {"event": "error", "data": json.dumps({"message": str(exc)})}
+            return
+
+        yield {"event": "status", "data": f"Analysed {analysis['full_name']} — {analysis['complexity']['level']} level. Building curriculum with AI..."}
+        await asyncio.sleep(0)
+
+        # Build the prompt
+        code_sample = build_code_sample(analysis)
+        prompt = CURRICULUM_GEN_PROMPT.format(
+            repo_name=analysis["name"],
+            description=analysis["description"] or "No description provided.",
+            frameworks=", ".join(analysis["frameworks"]) if analysis["frameworks"] else "standard library only",
+            complexity_level=analysis["complexity"]["level"],
+            concepts=", ".join(analysis["complexity"]["concepts"]) if analysis["complexity"]["concepts"] else "basic Python",
+            code_sample=code_sample,
+        )
+        log.debug("/api/generate-curriculum prompt (%d chars)", len(prompt))
+
+        # Stream LLM tokens — collect into buffer
+        buffer = ""
+        try:
+            async for token in stream_ollama(prompt):
+                buffer += token
+                yield {"event": "token", "data": token}
+        except Exception as exc:
+            log.error("/api/generate-curriculum LLM error: %s", exc)
+            yield {"event": "error", "data": json.dumps({"message": f"LLM error: {exc}"})}
+            return
+
+        log.debug("/api/generate-curriculum raw LLM output:\n%s", buffer)
+
+        # Parse JSON — strip markdown fences if present
+        raw_json = buffer.strip()
+        # Strip ```json ... ``` or ``` ... ``` wrappers
+        raw_json = re.sub(r"^```(?:json)?\s*", "", raw_json)
+        raw_json = re.sub(r"\s*```$", "", raw_json)
+        # Find the outermost { ... }
+        m = re.search(r"\{.*\}", raw_json, re.DOTALL)
+        if m:
+            raw_json = m.group(0)
+
+        try:
+            curriculum = json.loads(raw_json)
+        except json.JSONDecodeError as e:
+            log.error("/api/generate-curriculum JSON parse error: %s\nRaw:\n%s", e, raw_json[:500])
+            yield {"event": "error", "data": json.dumps({"message": f"Could not parse AI output as JSON: {e}"})}
+            return
+
+        # Basic validation
+        if "topics" not in curriculum or not isinstance(curriculum["topics"], list):
+            yield {"event": "error", "data": json.dumps({"message": "AI returned unexpected structure — missing 'topics' array."})}
+            return
+
+        topic_count = len(curriculum["topics"])
+        log.info("/api/generate-curriculum OK: %d topics", topic_count)
+
+        target_repo = {
+            "name": analysis["name"],
+            "full_name": analysis["full_name"],
+            "description": analysis["description"],
+            "url": analysis["url"],
+            "frameworks": analysis["frameworks"],
+            "complexity": analysis["complexity"],
+        }
+
+        yield {
+            "event": "done",
+            "data": json.dumps({"curriculum": curriculum, "target_repo": target_repo}),
+        }
+
+    return EventSourceResponse(gen())
+
+
+@app.post("/api/load-curriculum")
+async def post_load_curriculum(req: LoadCurriculumRequest):
+    """
+    Save a generated curriculum as the active curriculum and reset progress.
+    The tutor will use this on next load instead of the built-in curriculum.json.
+    """
+    log.info(
+        "POST /api/load-curriculum topics=%d",
+        len(req.curriculum.get("topics", [])),
+    )
+    try:
+        GENERATED_CURRICULUM_PATH.write_text(json.dumps(req.curriculum, indent=2))
+        if req.target_repo:
+            TARGET_REPO_PATH.write_text(json.dumps(req.target_repo, indent=2))
+        # Reset progress to beginning
+        save_progress({"topic_index": 0, "step_index": 0, "phase": "teaching", "retries": 0})
+        return {"ok": True, "topics": len(req.curriculum.get("topics", []))}
+    except Exception as exc:
+        log.error("POST /api/load-curriculum error: %s", exc)
+        return {"ok": False, "error": str(exc)}
+
+
+@app.post("/api/reset-curriculum")
+async def post_reset_curriculum():
+    """Switch back to the built-in curriculum and reset progress."""
+    if GENERATED_CURRICULUM_PATH.exists():
+        GENERATED_CURRICULUM_PATH.unlink()
+    if TARGET_REPO_PATH.exists():
+        TARGET_REPO_PATH.unlink()
+    save_progress({"topic_index": 0, "step_index": 0, "phase": "teaching", "retries": 0})
+    log.info("POST /api/reset-curriculum — switched back to built-in curriculum")
+    return {"ok": True}
 
 
 # ── Static file serving (production) ──────────────────────────────────────────

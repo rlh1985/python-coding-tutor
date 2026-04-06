@@ -24,9 +24,11 @@ from rich import print as rprint
 
 OLLAMA_URL    = "http://localhost:11434/api/generate"
 MODEL_NAME    = "coding-tutor"
-TUTOR_DIR     = os.path.dirname(os.path.abspath(__file__))
-CURRICULUM    = os.path.join(TUTOR_DIR, "curriculum.json")
-PROGRESS_FILE = os.path.join(TUTOR_DIR, "progress.json")
+TUTOR_DIR              = os.path.dirname(os.path.abspath(__file__))
+CURRICULUM             = os.path.join(TUTOR_DIR, "curriculum.json")
+GENERATED_CURRICULUM   = os.path.join(TUTOR_DIR, "generated_curriculum.json")
+TARGET_REPO_FILE       = os.path.join(TUTOR_DIR, "target_repo.json")
+PROGRESS_FILE          = os.path.join(TUTOR_DIR, "progress.json")
 
 console = Console()
 
@@ -62,8 +64,20 @@ def save_progress(state: dict):
         json.dump(state, f, indent=2)
 
 def load_curriculum() -> list:
-    with open(CURRICULUM) as f:
+    """Load the active curriculum — generated one takes priority over built-in."""
+    path = GENERATED_CURRICULUM if os.path.exists(GENERATED_CURRICULUM) else CURRICULUM
+    with open(path) as f:
         return json.load(f)["topics"]
+
+def load_target_repo() -> dict | None:
+    """Return target repo metadata if a generated curriculum is active."""
+    if os.path.exists(TARGET_REPO_FILE):
+        with open(TARGET_REPO_FILE) as f:
+            return json.load(f)
+    return None
+
+def is_generated_curriculum() -> bool:
+    return os.path.exists(GENERATED_CURRICULUM)
 
 # ── Display helpers ────────────────────────────────────────────────────────────
 

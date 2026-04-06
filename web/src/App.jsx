@@ -5,12 +5,17 @@ import LessonPanel from './components/LessonPanel'
 import EditorPanel from './components/EditorPanel'
 import AnalysisPanel from './components/AnalysisPanel'
 import ActionBar from './components/ActionBar'
+import ProjectSelector from './components/ProjectSelector'
 import { useSSEStream } from './hooks/useSSEStream'
 import { useDebounce } from './hooks/useDebounce'
 import { getState } from './api/client'
 import './App.css'
 
 export default function App() {
+  // 'landing' → project selector screen, 'tutor' → main tutor UI
+  const [appMode, setAppMode] = useState('landing')
+  const [targetRepo, setTargetRepo] = useState(null)
+
   // UI state
   const [chatVisible, setChatVisible] = useState(true)
 
@@ -44,14 +49,16 @@ export default function App() {
   // ── Load initial state ──────────────────────────────────────────────────────
 
   useEffect(() => {
+    if (appMode !== 'tutor') return
     getState().then((data) => {
       setTutorState(data.state)
       setTopicMeta(data.topic)
+      if (data.target_repo) setTargetRepo(data.target_repo)
       exerciseRef.current = data.topic.exercise
       topicIndexRef.current = data.state.topic_index
       streamAction('load')
     }).catch(console.error)
-  }, [])
+  }, [appMode])
 
   // ── Stream lesson content ───────────────────────────────────────────────────
 
@@ -132,6 +139,31 @@ export default function App() {
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
+  // ── Landing screen ────────────────────────────────────────────────────────────
+
+  if (appMode === 'landing') {
+    return (
+      <ProjectSelector
+        onStartBuiltIn={() => {
+          // Reset to built-in curriculum then enter tutor
+          fetch('/api/reset-curriculum', { method: 'POST' }).finally(() => {
+            setTutorState(null)
+            setTopicMeta(null)
+            setLessonContent('')
+            setAppMode('tutor')
+          })
+        }}
+        onCurriculumReady={(repo) => {
+          setTargetRepo(repo)
+          setTutorState(null)
+          setTopicMeta(null)
+          setLessonContent('')
+          setAppMode('tutor')
+        }}
+      />
+    )
+  }
+
   if (!tutorState || !topicMeta) {
     return (
       <div className="loading">
@@ -147,6 +179,8 @@ export default function App() {
         stepIndex={tutorState.step_index}
         totalSteps={topicMeta.total_steps}
         phase={tutorState.phase}
+        targetRepo={targetRepo}
+        onChangeProject={() => setAppMode('landing')}
       />
       <div className="main-area" style={{ gridTemplateColumns: chatVisible ? '200px 1.5fr 2fr 1fr' : '1.5fr 2fr 1fr' }}>
         {chatVisible && (
