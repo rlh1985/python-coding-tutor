@@ -9,12 +9,21 @@ import ProjectSelector from './components/ProjectSelector'
 import { useSSEStream } from './hooks/useSSEStream'
 import { useDebounce } from './hooks/useDebounce'
 import { getState } from './api/client'
+import { logger } from './hooks/logger.js'
 import './App.css'
 
 export default function App() {
   // 'landing' → project selector screen, 'tutor' → main tutor UI
-  const [appMode, setAppMode] = useState('landing')
-  const [targetRepo, setTargetRepo] = useState(null)
+  // Persist across refreshes so the user lands back in the tutor, not the selector
+  const [appMode, setAppMode] = useState(() => {
+    return localStorage.getItem('tutor-app-mode') || 'landing'
+  })
+  const [targetRepo, setTargetRepo] = useState(() => {
+    try {
+      const stored = localStorage.getItem('tutor-target-repo')
+      return stored ? JSON.parse(stored) : null
+    } catch { return null }
+  })
 
   // UI state
   const [chatVisible, setChatVisible] = useState(true)
@@ -141,25 +150,35 @@ export default function App() {
 
   // ── Landing screen ────────────────────────────────────────────────────────────
 
+  function goToTutor(repo = null) {
+    logger.info('App', repo ? `starting project curriculum: ${repo.name}` : 'starting built-in curriculum')
+    if (repo) {
+      setTargetRepo(repo)
+      localStorage.setItem('tutor-target-repo', JSON.stringify(repo))
+    } else {
+      setTargetRepo(null)
+      localStorage.removeItem('tutor-target-repo')
+    }
+    setTutorState(null)
+    setTopicMeta(null)
+    setLessonContent('')
+    localStorage.setItem('tutor-app-mode', 'tutor')
+    setAppMode('tutor')
+  }
+
+  function goToLanding() {
+    logger.info('App', 'returning to project selector')
+    localStorage.setItem('tutor-app-mode', 'landing')
+    setAppMode('landing')
+  }
+
   if (appMode === 'landing') {
     return (
       <ProjectSelector
         onStartBuiltIn={() => {
-          // Reset to built-in curriculum then enter tutor
-          fetch('/api/reset-curriculum', { method: 'POST' }).finally(() => {
-            setTutorState(null)
-            setTopicMeta(null)
-            setLessonContent('')
-            setAppMode('tutor')
-          })
+          fetch('/api/reset-curriculum', { method: 'POST' }).finally(() => goToTutor())
         }}
-        onCurriculumReady={(repo) => {
-          setTargetRepo(repo)
-          setTutorState(null)
-          setTopicMeta(null)
-          setLessonContent('')
-          setAppMode('tutor')
-        }}
+        onCurriculumReady={(repo) => goToTutor(repo)}
       />
     )
   }
@@ -180,7 +199,7 @@ export default function App() {
         totalSteps={topicMeta.total_steps}
         phase={tutorState.phase}
         targetRepo={targetRepo}
-        onChangeProject={() => setAppMode('landing')}
+        onChangeProject={goToLanding}
       />
       <div className="main-area" style={{ gridTemplateColumns: chatVisible ? '200px 1.5fr 2fr 1fr' : '1.5fr 2fr 1fr' }}>
         {chatVisible && (

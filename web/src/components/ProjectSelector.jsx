@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react'
+import { logger } from '../hooks/logger.js'
 
 // Complexity colours matching the VSCode dark theme palette
 const COMPLEXITY_COLORS = {
@@ -19,6 +20,7 @@ export default function ProjectSelector({ onStartBuiltIn, onCurriculumReady }) {
   async function handleAnalyze() {
     const trimmed = url.trim()
     if (!trimmed) return
+    logger.info('ProjectSelector', 'analyze repo', trimmed)
     setPhase('analyzing')
     setErrorMsg('')
     setRepoInfo(null)
@@ -32,13 +34,16 @@ export default function ProjectSelector({ onStartBuiltIn, onCurriculumReady }) {
       })
       const data = await resp.json()
       if (data.error) {
+        logger.error('ProjectSelector', 'analyze-repo error', data.error)
         setErrorMsg(data.error)
         setPhase('error')
         return
       }
+      logger.info('ProjectSelector', `repo ready: ${data.full_name} complexity=${data.complexity?.level}`)
       setRepoInfo(data)
       setPhase('ready')
     } catch (err) {
+      logger.error('ProjectSelector', 'analyze-repo network error', err.message)
       setErrorMsg(`Network error: ${err.message}`)
       setPhase('error')
     }
@@ -46,6 +51,7 @@ export default function ProjectSelector({ onStartBuiltIn, onCurriculumReady }) {
 
   // ── Step 2: Generate curriculum (slow, LLM via SSE) ─────────────────────
   async function handleGenerate() {
+    logger.info('ProjectSelector', 'generate curriculum', url.trim())
     setPhase('generating')
     setStatusLines(['Starting...'])
 
@@ -113,18 +119,21 @@ export default function ProjectSelector({ onStartBuiltIn, onCurriculumReady }) {
               })
               const saveData = await saveResp.json()
               if (saveData.ok) {
+                logger.info('ProjectSelector', `curriculum saved: ${parsed.curriculum.topics.length} topics`)
                 setStatusLines(prev => [
                   ...prev,
                   `Done! Generated ${parsed.curriculum.topics.length} topics.`,
                 ])
                 setTimeout(() => onCurriculumReady(parsed.target_repo), 800)
               } else {
+                logger.error('ProjectSelector', 'load-curriculum failed', saveData.error)
                 setErrorMsg(saveData.error || 'Failed to save curriculum')
                 setPhase('error')
               }
             }
           } else if (eventName === 'error') {
             const parsed = JSON.parse(data)
+            logger.error('ProjectSelector', 'generate-curriculum SSE error', parsed.message)
             setErrorMsg(parsed.message || 'Unknown error')
             setPhase('error')
           }
@@ -132,6 +141,7 @@ export default function ProjectSelector({ onStartBuiltIn, onCurriculumReady }) {
       }
     } catch (err) {
       if (err.name !== 'AbortError') {
+        logger.error('ProjectSelector', 'generate-curriculum error', err.message)
         setErrorMsg(`Error: ${err.message}`)
         setPhase('error')
       }
